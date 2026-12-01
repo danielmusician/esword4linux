@@ -1,9 +1,11 @@
-# Installation guide — Linux Mint and Ubuntu
+# Installation guide — Linux Mint, Ubuntu and Arch-based distributions
 
 This guide covers, in order of preference, the public Launchpad PPA, the native
 Debian package of **esword4linux v0.6.0** and, as an alternative, a source
-installation on Debian/Ubuntu-based systems. All of them keep user data in the
-XDG directories and never modify the e-Sword modules folder.
+installation. The `.deb` and the PPA are for Debian/Ubuntu-based systems; the
+source installation also runs on Arch-based distributions with their own package
+names. All of them keep user data in the XDG directories and never modify the
+e-Sword modules folder.
 
 ## Launchpad PPA (recommended on Ubuntu 24.04 LTS)
 
@@ -247,7 +249,10 @@ staged ELF closure. They include the XCB and X11 libraries, Wayland client
 libraries, EGL/GL, fontconfig/freetype, glib, dbus, zlib and the C/C++ runtime.
 The package depends on `python3 (>= 3.10)` and `python3 (<< 3.16)`; the Python
 interpreter itself comes from the distribution. It also depends on
-`hicolor-icon-theme` so the installed icons are discoverable. It recommends
+`hicolor-icon-theme` so the installed icons are discoverable, and
+`libgcrypt20` for native Twofish decryption (present on every Ubuntu/Mint
+install; picture atlases load ~100× faster with it, and the app works
+without it). It recommends
 `fonts-noto-core` (the default interface and Scripture families) and
 `xdg-utils` (the "open modules folder" action uses
 `QDesktopServices`/`xdg-open`).
@@ -281,8 +286,12 @@ QT_QPA_PLATFORM=xcb esword4linux
 
 - The package is `amd64` only. The pinned PySide6 wheel is x86_64 and
   `manylinux_2_34`.
-- Only Ubuntu 24.04 and Linux Mint 22.x were tested. Future releases are not
-  claimed compatible.
+- Ubuntu 24.04, Linux Mint 22.x and Ubuntu 26.04 (community-tested, see the
+  validation matrix) were exercised. Other future releases are not claimed
+  compatible.
+- Building needs `python3-pip`: the wheelhouse step runs `pip download`, which
+  filters out distribution-managed packages (PEP 470), so having `python3-yaml`
+  installed is not enough. `build-deb.sh` reports this explicitly.
 - X11 launch was validated. Wayland was validated with the Weston 13 headless
   and kiosk backends (platform plugin loaded, window process alive); a full
   desktop compositor session (GNOME/KDE/wlroots) was not available in the
@@ -308,6 +317,12 @@ The commands and package names below were verified against:
 The project declares Python 3.10 or newer. Other Mint or Ubuntu releases were
 **not verified** for v0.6.0. In particular, Wayland was not verified; the
 PySide6 package does include a Wayland platform plugin.
+
+On Python 3.14 and newer, pip skips PySide6 releases that do not publish a
+wheel for that interpreter, so the first `./run.sh` installs **PySide6 6.10.1
+or newer** even though the declared floor is 6.6. The current PySide6 release
+supports Python 3.10–3.15. This path is not part of the project's validated
+matrix.
 
 ### 1. Install system dependencies
 
@@ -335,7 +350,7 @@ sudo apt install -y curl unzip
 
 Notes:
 
-- `python3-pip` is not required. `run.sh` creates a virtual environment and
+- `python3-pip` is not required for the source installation. `run.sh` creates a virtual environment and
   uses the `pip` inside it.
 - `git` is only needed for the Git installation method.
 - `make` is only needed for `make install`, `make run`, `make desktop`,
@@ -343,6 +358,35 @@ Notes:
   `make clean`.
 - Do not run the application or `make desktop` with `sudo`. Everything is
   installed under your user account.
+
+### Arch-based distributions (experimental)
+
+The source installation works on Arch-based distributions (Arch Linux,
+EndeavourOS, CachyOS, Manjaro, Artix). This is **community-tested, not
+validated by the project**: it was exercised on Artix Linux with Python 3.14.10
+under X11 (tests, first run, catalog scan, encrypted modules of every family).
+Wayland sessions are untested.
+
+The development packages are the ones below; the Qt runtime libraries arrive
+with them.
+
+```bash
+sudo pacman -S --needed python git make curl unzip
+```
+
+Notes specific to Arch-based systems:
+
+- The interpreter is `python`, not `python3`. `python` includes `venv` and
+  `ensurepip`, so there is no `python3-venv` equivalent to install.
+- `libxcb-*`, `xcb-util*`, `libxkbcommon-x11`, `libglvnd` and `mesa` are pulled
+  in as dependencies; it is not necessary to install them by name.
+- If Qt reports that the `xcb` platform plugin cannot be loaded, list the
+  unresolved libraries with `ldd` (see *Qt cannot load the `xcb` platform
+  plugin* below) and install the Arch package that provides each one
+  (`pacman -F <library>` needs the `pkgfile` database, `pacman -S pkgfile`).
+
+Then continue with step 2. `run.sh` creates `.venv` and installs PySide6 and
+PyYAML from PyPI exactly as on Debian/Ubuntu.
 
 ### 2. Install the application
 
@@ -552,6 +596,15 @@ rm -rf .venv
 ./run.sh
 ```
 
+On Arch-based systems `venv` is part of the `python` package; reinstall it and
+retry:
+
+```bash
+sudo pacman -S python
+rm -rf .venv
+./run.sh
+```
+
 ### Qt cannot load the `xcb` platform plugin
 
 Typical symptom:
@@ -577,6 +630,12 @@ Install `make`:
 
 ```bash
 sudo apt install -y make
+```
+
+On Arch-based systems:
+
+```bash
+sudo pacman -S make
 ```
 
 ### The first run fails while downloading dependencies
@@ -612,9 +671,32 @@ location.
 | Linux Mint 22.3 (Ubuntu 24.04 base) | Wayland | Native `.deb`, Weston 13 headless/kiosk | Wayland plugin + window process validated; full desktop session not validated |
 | Ubuntu 24.04 LTS | X11 | Native `.deb` from a file | Not validated in a clean VM |
 | Ubuntu 24.04 LTS | Wayland | Native `.deb` from a file | Not validated in a clean VM |
+| Artix Linux (rolling), Python 3.14.10 | X11 | Source (`./run.sh`), PySide6 6.12 | Community-tested, not validated by the project: `make test` (331 passed, 36 skipped), first run, catalog scan, and encrypted Bible, commentary, dictionary, lexicon, book and devotional modules read and indexed |
+| Ubuntu 26.04 LTS (Lubuntu 26.04.1 VM), Python 3.14.4 | X11 | Native `.deb` built from a source snapshot, xcb plugin | Community-tested, not validated by the project: `packaging/build-deb.sh --no-lintian` succeeds (debhelper 13.31, `libgcrypt20` dependency, no unresolved libraries in `libqxcb.so`), `apt install` works, the launcher rejects a missing display, and all 53 module files of a real library are classified (one is a 0-byte file) |
 
 A `.deb` build is not a substitute for runtime validation. The table records
 what was actually exercised; do not claim a row that was not run.
+
+### Encrypted modules
+
+The encrypted modules in the Artix row were read with **Index → Decrypt
+encrypted modules** (or `make encrypted`), which is the supported order for
+bulk work:
+
+- **Bibles** keep their `Bible.Scripture` ciphertext. Opening one without the
+  index decrypts only the chapters that are displayed; the indexer decrypts the
+  whole book set with a process pool.
+- **Commentaries, dictionaries, lexicons, books and devotionals** store their
+  content columns as SQLitePlus blobs. Opening one and opening its entries
+  works without an index; indexing it makes it searchable.
+- A module with a different SQLitePlus key fails explicitly
+  (`empty decryption (wrong SQLitePlus key?)`) instead of showing empty pages.
+- Encrypted **maps** (`.mapx`): reading a map decrypts only the selected
+  picture. Current e-Sword ships atlases as `.refx` files instead — those keep
+  the picture inside the entry text, and it is shown without waiting for the
+  whole entry to be decrypted.
+
+Wayland was not tested.
 
 ## Unresolved technical uncertainty
 
