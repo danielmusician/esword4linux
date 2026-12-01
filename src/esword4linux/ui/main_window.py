@@ -300,6 +300,7 @@ class MainWindow(QMainWindow):
         ws.search_requested.connect(self._search_for)
         ws.open_module.connect(self._open_entry_dialog)
         ws.reference_requested.connect(self._go_reference)
+        ws.reference_target.connect(self._open_reference_target)
 
         if state:
             ws.apply_state(state)
@@ -320,7 +321,54 @@ class MainWindow(QMainWindow):
         self._workspaces.append(ws)
         if activate:
             self.tabs.setCurrentIndex(idx)
+        self._refresh_open_targets()
         return ws
+
+    def _refresh_open_targets(self) -> None:
+        """Tell every reference menu which workspaces it can open into."""
+        targets = [(id(ws), ws.name) for ws in self._workspaces]
+        for ws in self._workspaces:
+            ws.set_open_targets(targets)
+
+    def _duplicate_workspace(self, source: Workspace) -> Workspace:
+        """A new tab with the same layout, leaving `source` untouched."""
+        state = dict(source.state())
+        # The active tab is the first one, so "Workspace A" is often in use.
+        _letter, name = self._next_name()
+        state["name_auto"] = False   # the copy keeps the name it was given
+        state["name"] = name
+        copy = self._add_workspace(name=name, color=source.color, state=state)
+        copy.name_auto = False
+        idx = self._workspace_index(copy)
+        if idx >= 0:
+            self.tabs.setTabText(idx, copy.name)
+            self.tabs.setTabToolTip(idx, self._workspace_tooltip(copy))
+        return copy
+
+    def _open_reference_target(self, ref, target) -> None:
+        """Open `ref` in the current Bible pane, a copy of it, or a workspace."""
+        if ref is None:
+            return
+        if target == "current":
+            self._navigate_bible(ref)
+            return
+        if target == "new":
+            source = self._bible_workspace()
+            copy = self._duplicate_workspace(source)
+            copy.bible.navigate(ref)
+            idx = self._workspace_index(copy)
+            if idx >= 0:
+                self.tabs.setCurrentIndex(idx)
+            return
+        for ws in self._workspaces:
+            if id(ws) == target and ws.is_bible():
+                ws.bible.navigate(ref)
+                idx = self._workspace_index(ws)
+                if idx >= 0:
+                    self.tabs.setCurrentIndex(idx)
+                return
+        # Not a Bible workspace (or gone): fall back to the current one.
+        self._navigate_bible(ref)
 
     def _workspace_tooltip(self, ws: Workspace) -> str:
         row = self.ctx.catalog.by_rel_path(ws.main_rel) if ws.main_rel else None
@@ -397,6 +445,7 @@ class MainWindow(QMainWindow):
         self._save_state()
 
     def _on_tab_changed(self, index: int) -> None:
+        self._refresh_open_targets()
         widget = self.tabs.widget(index)
         if isinstance(widget, Workspace):
             self.settings.workspace_active = self._workspaces.index(widget) \
@@ -490,6 +539,12 @@ class MainWindow(QMainWindow):
                     f"{m.group(1)} {m.group(2)}" + (f":{m.group(3)}" if m.group(3) else "")
                 )
         if not ref:
+            return
+        self._navigate_bible(ref)
+
+    def _navigate_bible(self, ref) -> None:
+        """Move the Bible pane of the active (or first) workspace to `ref`."""
+        if ref is None:
             return
         ws = self._bible_workspace()
         ws.bible.navigate(ref)
