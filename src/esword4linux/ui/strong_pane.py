@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QPushButton, QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from ..core.books import parse_reference
 from ..core.context import AppContext
 from ..core.text import to_plain
 from ..i18n import tr
@@ -20,6 +21,7 @@ class StrongPane(QWidget):
 
     open_module = Signal(int, str)
     lexicon_changed = Signal(str)
+    open_reference = Signal(object)
 
     def __init__(self, ctx: AppContext, parent=None):
         super().__init__(parent)
@@ -176,4 +178,7 @@ class StrongPane(QWidget):
 
     def _on_anchor(self, url) -> None:
         if url.scheme() == "ref":
-            pass  # Strong entries do not navigate; left for the future
+            # A citation in a lexicon entry opens in the main Bible pane.
+            ref = parse_reference(url.path() or url.toString()[4:])
+            if ref is not None:
+                self.open_reference.emit(ref)
