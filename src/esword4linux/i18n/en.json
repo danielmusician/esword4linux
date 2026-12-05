@@ -178,6 +178,8 @@
   "strong.default_label": "Default lexicon for bubbles",
   "menu.view.strong": "Default Strong lexicon",
   "menu.reference.open_here": "Open here",
+  "workspace.gone": "That workspace is no longer open.",
+  "workspace.not_bible": "That workspace opens a non-Bible module and cannot show a verse.",
   "menu.reference.open_new_workspace": "Open in a new workspace",
   "menu.reference.open_in_workspace": "Open in workspace",
   "tooltip.more_verses": "… (+{n} verses)",

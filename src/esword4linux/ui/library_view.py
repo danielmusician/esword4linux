@@ -11,13 +11,13 @@ from PySide6.QtWidgets import (
     QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from ..core.books import parse_reference
 from ..core.context import AppContext
 from ..core.refs import link_references
 from ..core.text import to_rich
 from ..i18n import tr
 from .bible_view import fill_bible_combo
 from .image_viewer import ImageViewer
+from .reference_actions import wire_all
 from .rich_browser import RichBrowser
 from .theme import document_css_for
 
@@ -30,7 +30,7 @@ HANDLE_WIDTH = 15
 class LibraryView(QWidget):
     open_reference = Signal(str)
     # (reference text, target): "current", "new" or a workspace id.
-    reference_target = Signal(str, object)
+    reference_target = Signal(object, object)
     # Emitted when the user changes the reference Bible of this workspace
     ref_bible_changed = Signal(str)
 
@@ -198,8 +198,8 @@ class LibraryView(QWidget):
         self.detail.setOpenLinks(False)
         self.detail.setOpenExternalLinks(False)
         self.detail.anchorClicked.connect(self._on_anchor)
-        self.detail.anchor_middle_clicked.connect(self._on_middle_click)
-        self.detail.anchor_target_chosen.connect(self._emit_target)
+        wire_all([self.detail],
+                 lambda ref, target: self.reference_target.emit(ref, target))
         self.detail.document().setDefaultStyleSheet(
             document_css_for(self.settings)
         )
@@ -515,15 +515,6 @@ class LibraryView(QWidget):
     def _on_anchor(self, url) -> None:
         if url.scheme() == "ref":
             self.open_reference.emit(url.path() or url.toString()[4:])
-
-    def _on_middle_click(self, href: str) -> None:
-        self._emit_target(href, "new")
-
-    def _emit_target(self, href: str, target) -> None:
-        if href.startswith("ref:"):
-            ref = parse_reference(href[4:])
-            if ref is not None:
-                self.reference_target.emit(ref, target)
 
     def set_open_targets(self, targets) -> None:
         """Workspaces offered by the reference menu of the entry view."""
