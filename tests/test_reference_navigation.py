@@ -125,3 +125,128 @@ def test_unknown_scheme_is_ignored(tmp_path):
     pane.open_reference.connect(seen.append)
     pane._on_anchor(QUrl("strong:G2316"))
     assert not seen
+
+
+# ── Strong pane ──────────────────────────────────────────────────────────
+def _lexicon(tmp_path, definition: str):
+    path = tmp_path / "lexicon_test.lexi"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE Details(Title TEXT, Abbreviation TEXT, Information TEXT, Version INT);"
+        "INSERT INTO Details VALUES('Test Lexicon','TL','test',1);"
+        "CREATE TABLE Lexicon(Topic TEXT, Definition TEXT);"
+    )
+    # A lexicon is recognised when its topics are Strong numbers.
+    for code in ("G25", "G26", "G27"):
+        conn.execute("INSERT INTO Lexicon VALUES(?, ?)",
+                     (code, definition if code == "G25" else f"entry {code}"))
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_strong_entry_renders_clickable_citations(tmp_path):
+    """A lexicon entry used to be escaped as one string: no links at all."""
+    _app()
+    from esword4linux.ui.strong_pane import StrongPane
+
+    settings = Settings()
+    settings.cache_dir = str(tmp_path / "cache")
+    (tmp_path / "cache").mkdir(exist_ok=True)
+    _lexicon(tmp_path, "Beloved (Jn 3:16); see Génesis 1:1.")
+    Catalog(settings.catalog_db).scan(tmp_path)
+    pane = StrongPane(AppContext(settings))
+    pane.refresh_lexicons()
+    pane.show_code("G25")
+
+    html = pane.browser.document().toHtml()
+    seen = []
+    pane.open_reference.connect(seen.append)
+    pane._on_anchor(QUrl("ref:Jn 3:16"))
+    assert seen and (seen[0].book, seen[0].chapter, seen[0].verse) == (43, 3, 16), \
+        "a citation in the lexicon must reach open_reference"
+    assert 'href="ref:' in html, "the citation must be rendered as a link"
+
+
+def test_strong_localised_chapter_citation(tmp_path):
+    _app()
+    from esword4linux.ui.strong_pane import StrongPane
+
+    settings = Settings()
+    settings.cache_dir = str(tmp_path / "cache")
+    (tmp_path / "cache").mkdir(exist_ok=True)
+    _lexicon(tmp_path, "First book.")
+    Catalog(settings.catalog_db).scan(tmp_path)
+    pane = StrongPane(AppContext(settings))
+    pane.refresh_lexicons()
+    pane.show_code("G25")
+    seen = []
+    pane.open_reference.connect(seen.append)
+    pane._on_anchor(QUrl("ref:Génesis 1"))
+    assert seen and (seen[0].book, seen[0].chapter, seen[0].verse) == (1, 1, None)
+
+
+# ── integration through BiblePane ────────────────────────────────────────
+def _bible(tmp_path, text_value: str = "For God so loved the world"):
+    path = tmp_path / "bible_test.bblx"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE Details(Title TEXT, Abbreviation TEXT, Information TEXT, Version INT);"
+        "INSERT INTO Details VALUES('Test Bible','TB','test',1);"
+        "CREATE TABLE Bible(Book INT, Chapter INT, Verse INT, Scripture TEXT);"
+    )
+    conn.execute("INSERT INTO Bible VALUES(43, 3, 16, ?)", (text_value,))
+    conn.execute("INSERT INTO Bible VALUES(1, 1, 1, 'In the beginning')")
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_bible_pane_wires_commentary_citations(tmp_path):
+    """The real `anchorClicked` path, not a direct `_on_anchor` call.
+
+    Regression guard for the wiring in `BiblePane`: if the connection between
+    `CommentaryPane.open_reference` and `BiblePane._open_citation_reference`
+    is lost, the previous unit tests still passed.
+    """
+    _app()
+    from esword4linux.ui.bible_view import BiblePane
+
+    settings = Settings()
+    settings.cache_dir = str(tmp_path / "cache")
+    (tmp_path / "cache").mkdir(exist_ok=True)
+    _commentary(tmp_path, "See <ref>John 3:16</ref>.")
+    _bible(tmp_path)
+    catalog = Catalog(settings.catalog_db)
+    catalog.scan(tmp_path)
+    catalog.close()
+    settings.bible_module = "bible_test.bblx"
+    pane = BiblePane(AppContext(settings))
+    pane.commentary.reload_modules()
+    pane.commentary.set_commentary_rel("comment_rvr1960x_es.cmti")
+    pane._refresh_commentary()
+
+    # A citation in the commentary, delivered by the browser signal itself.
+    pane.commentary.browser.anchorClicked.emit(QUrl("ref:John 3:16"))
+    assert (pane._current.book, pane._current.chapter, pane._current.verse) == (43, 3, 16)
+
+
+def test_bible_pane_wires_strong_citations(tmp_path):
+    _app()
+    from esword4linux.ui.bible_view import BiblePane
+
+    settings = Settings()
+    settings.cache_dir = str(tmp_path / "cache")
+    (tmp_path / "cache").mkdir(exist_ok=True)
+    _lexicon(tmp_path, "Beloved (Jn 3:16).")
+    _bible(tmp_path)
+    catalog = Catalog(settings.catalog_db)
+    catalog.scan(tmp_path)
+    catalog.close()
+    settings.bible_module = "bible_test.bblx"
+    pane = BiblePane(AppContext(settings))
+    pane.strong.refresh_lexicons()
+    pane.strong.show_code("G25")
+
+    pane.strong.browser.anchorClicked.emit(QUrl("ref:Jn 3:16"))
+    assert (pane._current.book, pane._current.chapter, pane._current.verse) == (43, 3, 16)

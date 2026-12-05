@@ -9,7 +9,8 @@ from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QPushButton, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from ..core.books import parse_reference
+from ..core.reflinks import reference_for_url
+from ..core.refs import link_references
 from ..core.context import AppContext
 from ..core.text import to_plain
 from ..i18n import tr
@@ -160,7 +161,10 @@ class StrongPane(QWidget):
             f'<div class="entry-title">{_html.escape(title)}</div>'
             f'<div style="color:{pal.muted}; font-size:{max(9, self.settings.font_size-4)}px;'
             f' margin-bottom:8px;">{_html.escape(self.ctx.strong.label())}</div>'
-            f'<div class="strong-body">{_html.escape(body).replace(chr(10), "<br>")}</div>'
+            # `to_plain` dropped the markup, so citations are turned into
+            # links here (the same `ref:` scheme as every other panel).
+            f'<div class="strong-body">'
+            f'{link_references(_html.escape(body)).replace(chr(10), "<br>")}</div>'
         )
         self.browser.verticalScrollBar().setValue(0)
 
@@ -179,6 +183,6 @@ class StrongPane(QWidget):
     def _on_anchor(self, url) -> None:
         if url.scheme() == "ref":
             # A citation in a lexicon entry opens in the main Bible pane.
-            ref = parse_reference(url.path() or url.toString()[4:])
+            ref = reference_for_url(url.toString())
             if ref is not None:
                 self.open_reference.emit(ref)

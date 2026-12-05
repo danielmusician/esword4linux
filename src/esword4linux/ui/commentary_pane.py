@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 
-from ..core.books import parse_reference
+from ..core.reflinks import reference_for_url
 from ..core.context import AppContext
 from ..core.refs import link_references
 from ..core.text import snippet, to_plain, to_rich
@@ -237,6 +237,6 @@ class CommentaryPane(QWidget):
         if url.scheme() == "ref":
             # Same behaviour as e-Sword: a citation inside a commentary opens
             # the verse in the main Bible pane of this workspace.
-            ref = parse_reference(url.path() or url.toString()[4:])
+            ref = reference_for_url(url.toString())
             if ref is not None:
                 self.open_reference.emit(ref)
