@@ -12,8 +12,11 @@ from PySide6.QtWidgets import (
 from ..core.reflinks import reference_for_url
 from ..core.refs import link_references
 from ..core.context import AppContext
+from ..core.reflinks import reference_for_url
 from ..core.text import to_plain
 from ..i18n import tr
+from .reference_actions import wire_all
+from .rich_browser import RichBrowser
 from .theme import document_css_for, palette
 
 
@@ -21,6 +24,8 @@ class StrongPane(QWidget):
     """Show the Strong entry for the selected number."""
 
     open_module = Signal(int, str)
+    open_reference = Signal(object)
+    reference_target = Signal(object, object)
     lexicon_changed = Signal(str)
     open_reference = Signal(object)
 
@@ -71,10 +76,14 @@ class StrongPane(QWidget):
 
         layout.addWidget(head)
 
-        self.browser = QTextBrowser()
+        # A RichBrowser like the other panes: the same hover bubbles and the
+        # same middle-click / reference menu (see `reference_actions`).
+        self.browser = RichBrowser(resolver=self.ctx.refs.tooltip)
         self.browser.setOpenLinks(False)
         self.browser.setOpenExternalLinks(False)
         self.browser.anchorClicked.connect(self._on_anchor)
+        wire_all([self.browser],
+                 lambda ref, target: self.reference_target.emit(ref, target))
         self.browser.document().setDefaultStyleSheet(
             document_css_for(self.settings)
         )

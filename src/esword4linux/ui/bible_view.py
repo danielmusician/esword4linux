@@ -36,6 +36,7 @@ from .citation_pane import CitationPane
 from .commentary_pane import CommentaryPane
 from .compare_view import CompareView
 from .flow_layout import FlowLayout
+from .reference_actions import wire_all
 from .rich_browser import RichBrowser
 from .strong_pane import StrongPane
 from .theme import document_css_for, palette
@@ -97,9 +98,11 @@ class BiblePane(QWidget):
         self.citations = CitationPane(self.ctx)
         self.citations.btn_hide.hide()
         self.citations.open_reference.connect(self._open_citation_reference)
+        self.citations.reference_target.connect(self.reference_target)
         self.compare_view = CompareView(
             self.settings, resolver=self._resolve_tooltip
         )
+        self.compare_view.reference_target.connect(self.reference_target)
         self.compare_view.remove_requested.connect(self._remove_compare_column)
         self.compare_view.verse_clicked.connect(self._select_compare_verse)
         self.compare_view.add_requested.connect(
@@ -121,6 +124,8 @@ class BiblePane(QWidget):
         self.commentary.module_changed.connect(self._on_commentary_changed)
         self.strong = StrongPane(self.ctx)
         self.strong.open_module.connect(self.open_module)
+        self.strong.reference_target.connect(self.reference_target)
+        # A citation in a lexicon entry opens in the main pane.
         self.strong.open_reference.connect(self._open_citation_reference)
         self.strong.lexicon_changed.connect(self._on_strong_changed)
         self._wire_reference_actions(self.commentary.browser)
@@ -238,22 +243,18 @@ class BiblePane(QWidget):
         b.setOpenLinks(False)
         b.setOpenExternalLinks(False)
         b.anchorClicked.connect(self._on_anchor)
-        b.anchor_middle_clicked.connect(self._middle_click_reference)
-        b.anchor_target_chosen.connect(self._on_reference_target)
-        b.anchor_open_requested.connect(lambda href: self._on_anchor(QUrl(href)))
+        self._wire_reference_actions(b)
         b.document().setDefaultStyleSheet(self._css())
         return b
 
     def _wire_reference_actions(self, browser: RichBrowser) -> None:
         """Middle click and the reference menu for one of this pane's browsers.
 
-        `_make_browser` only covers the main text (and the comparison table);
-        the commentary and Strong panes own their browsers, so they are wired
-        here from the pane that knows where a reference should open.
+        `_make_browser` only covers the main text; the commentary and Strong
+        panes own their browsers, so they are wired here too. All of them go
+        through the same helper, so no pane can miss one of the actions.
         """
-        if isinstance(browser, RichBrowser):
-            browser.anchor_middle_clicked.connect(self._middle_click_reference)
-            browser.anchor_target_chosen.connect(self._on_reference_target)
+        wire_all([browser], lambda ref, target: self.reference_target.emit(ref, target))
 
     def set_open_targets(self, targets) -> None:
         """Workspaces offered by the reference menus of this pane's browsers."""
@@ -261,20 +262,8 @@ class BiblePane(QWidget):
                         self.commentary.browser, self.strong.browser):
             if browser is not None and hasattr(browser, "set_open_targets"):
                 browser.set_open_targets(targets)
-
-    def _middle_click_reference(self, href: str) -> None:
-        """Middle click a citation: open it in a new workspace."""
-        if href.startswith("ref:"):
-            target = parse_reference(href[4:])
-            if target is not None:
-                self.reference_target.emit(target, "new")
-
-    def _on_reference_target(self, href: str, target) -> None:
-        if not href.startswith("ref:"):
-            return
-        ref = parse_reference(href[4:])
-        if ref is not None:
-            self.reference_target.emit(ref, target)
+        self.citations.set_open_targets(targets)
+        self.compare_view.set_open_targets(targets)
 
     @staticmethod
     def _center(browser) -> QWidget:

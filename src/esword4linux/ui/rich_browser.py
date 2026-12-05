@@ -23,6 +23,13 @@ from ..i18n import tr
 from .tooltip import TipBubble
 
 RESOLVABLE = ("strong:", "ref:", "note:", "hit:", "#")
+# Schemes the reference menu applies to (anything else keeps the stock menu).
+REFERENCE_SCHEMES = ("ref:",)
+
+
+def is_reference_href(href: str) -> bool:
+    """True when the menu actions make sense for this href."""
+    return any(href.startswith(scheme) for scheme in REFERENCE_SCHEMES)
 HOVER_MS = 150
 
 _ANCHOR_RE = re.compile(r"(<a\b[^>]*>)", re.I)
@@ -37,8 +44,6 @@ class RichBrowser(QTextBrowser):
     # A reference chosen from the right-click menu: (href, target) where target
     # is "current", "new" or a workspace id from `set_open_targets`.
     anchor_target_chosen = Signal(str, object)
-    # A plain link opened from the right-click menu ("Open here").
-    anchor_open_requested = Signal(str)
 
     def __init__(self, resolver=None, parent=None):
         super().__init__(parent)
@@ -131,16 +136,22 @@ class RichBrowser(QTextBrowser):
                 return
         super().mousePressEvent(event)
 
-    def set_open_targets(self, targets: list[tuple[int, str]]) -> None:
+    def set_open_targets(self, targets: list[tuple[str, str]]) -> None:
         """Workspaces offered by the reference context menu (id, label)."""
         self._open_targets = list(targets)
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802
         href, _title = self.anchor_info(event.pos())
-        if not href:
+        if not href or not is_reference_href(href):
+            # Not a reference: keep the standard menu (Copy, Select All…).
             super().contextMenuEvent(event)
             return
         menu = QMenu(self)
+        standard = self.createStandardContextMenu()
+        for action in standard.actions()[:3]:  # Copy, Select All, (undo…)
+            if action.text():
+                menu.addAction(action)
+        menu.addSeparator()
         open_here = menu.addAction(tr("menu.reference.open_here"))
         new_here = menu.addAction(tr("menu.reference.open_new_workspace"))
         by_action = {}
@@ -152,7 +163,7 @@ class RichBrowser(QTextBrowser):
         if chosen is None:
             return
         if chosen is open_here:
-            self.anchor_open_requested.emit(href)
+            self.anchor_target_chosen.emit(href, "current")
         elif chosen is new_here:
             self.anchor_target_chosen.emit(href, "new")
         elif chosen in by_action:

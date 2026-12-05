@@ -1,9 +1,10 @@
-"""Reference links shared by the panes (commentary, lexicon).
+"""Reference links shared by the panes, and one parser for all of them.
 
-`<ref>John 3:16</ref>` is rendered as an `<a href="ref:John 3:16">` by
-`core.text`, with the name as it appears in the module (localised: "Juan 3:16",
-"Génesis 1"). A pane that shows such a link turns it back into a `Reference`
-here, so the three handlers cannot drift apart.
+Citations are rendered with the name the module uses ("Juan 3:16",
+"Génesis 1"), sometimes as a list ("Ex. 4:14, 27-30"). A click can carry a
+`ref:` URL, and the resource tree or a search result can send the same text as
+a plain string. Both must end up as the same `Reference`, otherwise one click
+opens a verse and another does nothing.
 
 The conversion is deliberately strict: a link that is not a reference yields
 ``None`` and the click is ignored. Navigating to an arbitrary book/chapter
@@ -12,11 +13,13 @@ because a malformed link was "close enough" is worse than doing nothing.
 
 from __future__ import annotations
 
+import re
 from urllib.parse import unquote
 
 from .books import Reference, parse_reference
 
 REF_SCHEME = "ref:"
+_LOOSE = re.compile(r"([1-3]?\s*[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)\s+(\d+)(?::(\d+))?")
 
 
 def reference_for_url(href: object) -> Reference | None:
@@ -39,6 +42,24 @@ def reference_for_url(href: object) -> Reference | None:
         return None
     ref = parse_reference(text)
     return _sane(ref) if ref is not None else None
+
+
+def parse_any_reference(text: str | None) -> Reference | None:
+    """`Reference` for a link href or plain text, or None.
+
+    Accepts a `ref:` URL, a bare reference ("Juan 3:16"), and the loosely
+    written forms that arrive from module text, then falls back to the first
+    reference-looking fragment. Navigation from the resource tree, the search
+    results and the reference menus all go through here.
+    """
+    ref = reference_for_url(text)
+    if ref is not None or not text:
+        return ref
+    match = _LOOSE.search(text)
+    if not match:
+        return None
+    rest = f":{match.group(3)}" if match.group(3) else ""
+    return reference_for_url(f"{match.group(1)} {match.group(2)}{rest}")
 
 
 def _sane(ref: Reference) -> Reference | None:

@@ -114,7 +114,7 @@ def test_specific_workspace_receives_the_reference(window):
     second = w._add_workspace()
     w.tabs.setCurrentWidget(first)
 
-    w._open_reference_target(Reference(45, 8, 28), id(second))
+    w._open_reference_target(Reference(45, 8, 28), w._workspace_id(second))
 
     assert (second.bible._current.book, second.bible._current.chapter,
             second.bible._current.verse) == (45, 8, 28)
