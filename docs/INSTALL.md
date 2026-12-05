@@ -249,10 +249,7 @@ staged ELF closure. They include the XCB and X11 libraries, Wayland client
 libraries, EGL/GL, fontconfig/freetype, glib, dbus, zlib and the C/C++ runtime.
 The package depends on `python3 (>= 3.10)` and `python3 (<< 3.16)`; the Python
 interpreter itself comes from the distribution. It also depends on
-`hicolor-icon-theme` so the installed icons are discoverable, and
-`libgcrypt20` for native Twofish decryption (present on every Ubuntu/Mint
-install; picture atlases load ~100× faster with it, and the app works
-without it). It recommends
+`hicolor-icon-theme` so the installed icons are discoverable. It recommends
 `fonts-noto-core` (the default interface and Scripture families) and
 `xdg-utils` (the "open modules folder" action uses
 `QDesktopServices`/`xdg-open`).
@@ -289,9 +286,13 @@ QT_QPA_PLATFORM=xcb esword4linux
 - Ubuntu 24.04, Linux Mint 22.x and Ubuntu 26.04 (community-tested, see the
   validation matrix) were exercised. Other future releases are not claimed
   compatible.
-- Building needs `python3-pip`: the wheelhouse step runs `pip download`, which
-  filters out distribution-managed packages (PEP 470), so having `python3-yaml`
-  installed is not enough. `build-deb.sh` reports this explicitly.
+- Building needs `python3-pip`: the wheelhouse step runs
+  `python3 -m pip download --require-hashes` against the system interpreter, and
+  `pip` is not part of the `python3` package. `python3-yaml` is a separate
+  `Build-Depends`, used by `packaging/validate_runtime.py`, not by `pip`.
+  (The virtual-environment isolation that hides distribution packages from a
+  resolved environment is PEP 405; PEP 470 is unrelated.) `build-deb.sh`
+  reports the missing `pip` explicitly.
 - X11 launch was validated. Wayland was validated with the Weston 13 headless
   and kiosk backends (platform plugin loaded, window process alive); a full
   desktop compositor session (GNOME/KDE/wlroots) was not available in the
@@ -361,29 +362,46 @@ Notes:
 
 ### Arch-based distributions (experimental)
 
-The source installation works on Arch-based distributions (Arch Linux,
-EndeavourOS, CachyOS, Manjaro, Artix). This is **community-tested, not
-validated by the project**: it was exercised on Artix Linux with Python 3.14.10
-under X11 (tests, first run, catalog scan, encrypted modules of every family).
-Wayland sessions are untested.
+The source installation works on Arch-based distributions. This is
+**community-tested, not validated by the project**: a single session on
+**Artix Linux** (rolling, Python 3.14.10, X11) exercised `run.sh`, the test
+suite, the first-run dialog, a catalog scan and encrypted modules. Arch
+Linux, EndeavourOS, CachyOS and Manjaro share the commands below but were not
+run. Wayland sessions are untested.
 
-The development packages are the ones below; the Qt runtime libraries arrive
-with them.
+The interpreter and the command-line tools are the packages below. The Qt
+runtime libraries are **not** dependencies of `python` or `git`; on a system
+without an Xorg/desktop stack they have to be installed explicitly:
 
 ```bash
+# interpreter and command-line tools
 sudo pacman -S --needed python git make curl unzip
+
+# Qt runtime libraries (skip the ones your desktop already provides)
+sudo pacman -S --needed libxcb xcb-util xcb-util-cursor xcb-util-image \
+    xcb-util-keysyms xcb-util-renderutil xcb-util-wm \
+    libxkbcommon libxkbcommon-x11 libglvnd mesa
 ```
 
 Notes specific to Arch-based systems:
 
 - The interpreter is `python`, not `python3`. `python` includes `venv` and
   `ensurepip`, so there is no `python3-venv` equivalent to install.
-- `libxcb-*`, `xcb-util*`, `libxkbcommon-x11`, `libglvnd` and `mesa` are pulled
-  in as dependencies; it is not necessary to install them by name.
-- If Qt reports that the `xcb` platform plugin cannot be loaded, list the
-  unresolved libraries with `ldd` (see *Qt cannot load the `xcb` platform
-  plugin* below) and install the Arch package that provides each one
-  (`pacman -F <library>` needs the `pkgfile` database, `pacman -S pkgfile`).
+- The packages above provide every library `libqxcb.so` links against:
+  `libxcb` covers the `libxcb-*`, randr, render, shape, shm and sync parts;
+  `xcb-util*` covers `libxcb-util`, `libxcb-image`, `libxcb-keysyms` and
+  `libxcb-render-util`; `xcb-util-wm` provides `libxcb-icccm`. The plugin will
+  not start without `xcb-util-cursor` (`libxcb-cursor`).
+- If Qt still reports that the `xcb` platform plugin cannot be loaded, list
+  the unresolved libraries with `ldd` (see *Qt cannot load the `xcb` platform
+  plugin* below) and find the package that provides each one. `pacman -F`
+  needs a synced file database first:
+
+  ```bash
+  sudo pacman -S pkgfile
+  sudo pkgfile -u
+  pacman -F <library name>
+  ```
 
 Then continue with step 2. `run.sh` creates `.venv` and installs PySide6 and
 PyYAML from PyPI exactly as on Debian/Ubuntu.
@@ -671,8 +689,8 @@ location.
 | Linux Mint 22.3 (Ubuntu 24.04 base) | Wayland | Native `.deb`, Weston 13 headless/kiosk | Wayland plugin + window process validated; full desktop session not validated |
 | Ubuntu 24.04 LTS | X11 | Native `.deb` from a file | Not validated in a clean VM |
 | Ubuntu 24.04 LTS | Wayland | Native `.deb` from a file | Not validated in a clean VM |
-| Artix Linux (rolling), Python 3.14.10 | X11 | Source (`./run.sh`), PySide6 6.12 | Community-tested, not validated by the project: `make test` (331 passed, 36 skipped), first run, catalog scan, and encrypted Bible, commentary, dictionary, lexicon, book and devotional modules read and indexed |
-| Ubuntu 26.04 LTS (Lubuntu 26.04.1 VM), Python 3.14.4 | X11 | Native `.deb` built from a source snapshot, xcb plugin | Community-tested, not validated by the project: `packaging/build-deb.sh --no-lintian` succeeds (debhelper 13.31, `libgcrypt20` dependency, no unresolved libraries in `libqxcb.so`), `apt install` works, the launcher rejects a missing display, and all 53 module files of a real library are classified (one is a 0-byte file) |
+| Artix Linux (rolling), Python 3.14.10 | X11 | Source (`./run.sh`), PySide6 6.12 | Community-tested, not validated by the project: `make test` on `main` (335 passed, 36 skipped), first run, catalog scan, and encrypted Bible, commentary, dictionary, lexicon, book and devotional modules read and indexed |
+| Ubuntu 26.04 LTS (Lubuntu 26.04.1 VM), Python 3.14.4 | X11 | Native `.deb` built from a source snapshot, xcb plugin | Community-tested, not validated by the project: `packaging/build-deb.sh --no-lintian` succeeds (debhelper 13.31), the package installs with `apt`, no unresolved libraries in `libqxcb.so`, the launcher rejects a missing display, and all 53 module files of a real library are classified (one is a 0-byte file) |
 
 A `.deb` build is not a substitute for runtime validation. The table records
 what was actually exercised; do not claim a row that was not run.
@@ -692,9 +710,7 @@ bulk work:
 - A module with a different SQLitePlus key fails explicitly
   (`empty decryption (wrong SQLitePlus key?)`) instead of showing empty pages.
 - Encrypted **maps** (`.mapx`): reading a map decrypts only the selected
-  picture. Current e-Sword ships atlases as `.refx` files instead — those keep
-  the picture inside the entry text, and it is shown without waiting for the
-  whole entry to be decrypted.
+  picture.
 
 Wayland was not tested.
 
