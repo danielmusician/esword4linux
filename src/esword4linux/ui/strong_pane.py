@@ -9,10 +9,9 @@ from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QPushButton, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from ..core.reflinks import reference_for_url
-from ..core.refs import link_references
 from ..core.context import AppContext
 from ..core.reflinks import reference_for_url
+from ..core.refs import link_references
 from ..core.text import to_plain
 from ..i18n import tr
 from .reference_actions import wire_all
@@ -27,7 +26,6 @@ class StrongPane(QWidget):
     open_reference = Signal(object)
     reference_target = Signal(object, object)
     lexicon_changed = Signal(str)
-    open_reference = Signal(object)
 
     def __init__(self, ctx: AppContext, parent=None):
         super().__init__(parent)

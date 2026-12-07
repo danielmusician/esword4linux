@@ -555,8 +555,9 @@ class CompareBand(QWidget):
 
 
 class CompareView(QWidget):
-    reference_target = Signal(object, object)
     """Verse-aligned table with one or two stacked bands."""
+
+    reference_target = Signal(object, object)
 
     remove_requested = Signal(int)
     verse_clicked = Signal(int)

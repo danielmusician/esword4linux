@@ -19,17 +19,18 @@ from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QMenu, QTextBrowser
 
+from ..core.reflinks import reference_for_url
 from ..i18n import tr
 from .tooltip import TipBubble
 
 RESOLVABLE = ("strong:", "ref:", "note:", "hit:", "#")
-# Schemes the reference menu applies to (anything else keeps the stock menu).
-REFERENCE_SCHEMES = ("ref:",)
-
-
 def is_reference_href(href: str) -> bool:
-    """True when the menu actions make sense for this href."""
-    return any(href.startswith(scheme) for scheme in REFERENCE_SCHEMES)
+    """True when the href really parses as a reference.
+
+    A malformed ``ref:`` link keeps the stock menu instead of offering an
+    action that would silently do nothing.
+    """
+    return reference_for_url(href) is not None
 HOVER_MS = 150
 
 _ANCHOR_RE = re.compile(r"(<a\b[^>]*>)", re.I)
@@ -148,9 +149,14 @@ class RichBrowser(QTextBrowser):
             return
         menu = QMenu(self)
         standard = self.createStandardContextMenu()
-        for action in standard.actions()[:3]:  # Copy, Select All, (undo…)
-            if action.text():
-                menu.addAction(action)
+        # Keep every stock entry (Copy, Copy Link Location, Select All…).
+        # The first three are not Copy/Select All: Qt inserts a separator and
+        # "Copy Link Location" when the click is over a link, so a slice
+        # silently dropped Select All.
+        for action in standard.actions():
+            if action.isSeparator():
+                continue
+            menu.addAction(action)
         menu.addSeparator()
         open_here = menu.addAction(tr("menu.reference.open_here"))
         new_here = menu.addAction(tr("menu.reference.open_new_workspace"))

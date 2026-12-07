@@ -25,6 +25,7 @@ from esword4linux.config import Settings
 from esword4linux.core.catalog import Catalog
 from esword4linux.core.context import AppContext
 from esword4linux.core.books import Reference
+from esword4linux.ui.rich_browser import RichBrowser
 
 
 def _app():
@@ -131,24 +132,33 @@ def test_comparison_table_middle_click_reaches_the_window(window):
 
 
 def test_strong_pane_click_navigates(window):
-    """The Strong browser is a plain QTextBrowser: its click is the entry point.
-
-    It has no reference menu (documented gap). The click handler itself comes
-    from the citation-fix PR; until that lands this asserts the current
-    behaviour so the gap is visible rather than assumed.
-    """
+    """Left click opens the verse; middle click must emit exactly once."""
     pane = window._active_workspace().bible
     pane.navigate(Reference(43, 3, 1))
     pane.strong.browser.anchorClicked.emit(QUrl("ref:Juan 3:16"))
     _app().processEvents()
     assert pane._current.verse == 16
 
+    seen = []
+    pane.reference_target.connect(lambda ref, target: seen.append((ref.verse, target)))
+    pane.strong.browser.anchor_middle_clicked.emit("ref:Juan 3:16")
+    _app().processEvents()
+    assert seen == [(16, "new")], "the Strong browser must be wired exactly once"
+
 
 def test_citation_pane_middle_click_reaches_the_window(window):
+    """Citation rows use `cit:`, not `ref:`; both must be understood."""
+    from esword4linux.core.reflinks import reference_for_url
+
+    ref = reference_for_url("cit:43:3:16")
+    assert ref is not None
+    assert (ref.book, ref.chapter, ref.verse) == (43, 3, 16)
+    assert reference_for_url("cit:43:3:0") == Reference(43, 3, None)
+
     pane = window._active_workspace().bible
     seen = []
     pane.reference_target.connect(lambda ref, target: seen.append((ref.verse, target)))
-    pane.citations.browser.anchor_middle_clicked.emit("ref:Juan 3:16")
+    pane.citations.browser.anchor_middle_clicked.emit("cit:43:3:16")
     _app().processEvents()
     assert seen == [(16, "new")]
 
@@ -156,14 +166,15 @@ def test_citation_pane_middle_click_reaches_the_window(window):
 def test_open_here_navigates_from_every_pane(window):
     """\"Open here\" must not be dead outside the main text."""
     pane = window._active_workspace().bible
-    for label, browser in (
-        ("main", pane.primary),
-        ("commentary", pane.commentary.browser),
-        ("citation", pane.citations.browser),
-        ("compare", pane.compare_view._bands[0].browser),
+    for label, browser, href in (
+        ("main", pane.primary, "ref:Juan 3:16"),
+        ("commentary", pane.commentary.browser, "ref:Juan 3:16"),
+        ("strong", pane.strong.browser, "ref:Juan 3:16"),
+        ("citation", pane.citations.browser, "cit:43:3:16"),
+        ("compare", pane.compare_view._bands[0].browser, "ref:Juan 3:16"),
     ):
         pane.navigate(Reference(43, 3, 1))
-        browser.anchor_target_chosen.emit("ref:Juan 3:16", "current")
+        browser.anchor_target_chosen.emit(href, "current")
         _app().processEvents()
         assert pane._current.verse == 16, label
 
@@ -197,15 +208,15 @@ def test_library_view_middle_click_reaches_the_workspace(window, tmp_path):
 def test_targets_use_stable_ids_and_follow_rename(window):
     first = window._active_workspace()
     second = window._add_workspace()
-    ids_before = [t[0] for t in first.bible.primary._open_targets]
-    assert first._workspace_id(second) if hasattr(first, "_workspace_id") else True
     wid = window._workspace_id(second)
     assert wid.startswith("ws")
+    assert wid in dict(first.bible.primary._open_targets)
 
     second.name = "Estudio"
     window._refresh_open_targets()
     labels = dict(first.bible.primary._open_targets)
     assert labels[wid] == "Estudio"
+    assert window._workspace_id(second) == wid, "rename must not change the id"
 
 
 def test_closing_a_workspace_removes_it_from_the_menu(window):
@@ -267,3 +278,134 @@ def test_new_from_a_non_bible_workspace_copies_the_reading_layout(window, tmp_pa
     assert copy.is_bible()
     assert copy.bible._current.verse == 16
     assert reading.bible._current.verse != 16
+
+
+# ── context menu ─────────────────────────────────────────────────────────
+def _anchor_center(browser, href: str):
+    """Viewport point over the fragment whose anchor is `href`."""
+    from PySide6.QtGui import QTextCursor
+
+    document = browser.document()
+    block = document.begin()
+    while block.isValid():
+        iterator = block.begin()
+        while not iterator.atEnd():
+            fragment = iterator.fragment()
+            if fragment.isValid() and fragment.charFormat().anchorHref() == href:
+                cursor = QTextCursor(document)
+                cursor.setPosition(fragment.position() + max(0, fragment.length() // 2))
+                return browser.cursorRect(cursor).center()
+            iterator += 1
+        block = block.next()
+    raise AssertionError(f"anchor not found: {href!r}")
+
+
+def _run_context_menu(browser, href: str, label: str) -> list[str]:
+    """Open the real menu, choose `label` with the keyboard, return its texts."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QContextMenuEvent
+    from PySide6.QtTest import QTest
+
+    captured: dict[str, list[str]] = {}
+
+    def choose() -> None:
+        menu = QApplication.activePopupWidget()
+        if menu is None:
+            return
+        captured["actions"] = [
+            action.text() for action in menu.actions() if not action.isSeparator()
+        ]
+        for action in menu.actions():
+            if action.text() == label:
+                menu.setActiveAction(action)
+                QTest.keyClick(menu, Qt.Key.Key_Return)
+                return
+
+    QTimer.singleShot(0, choose)
+    pos = _anchor_center(browser, href)
+    browser.contextMenuEvent(
+        QContextMenuEvent(QContextMenuEvent.Reason.Mouse, pos, browser.mapToGlobal(pos))
+    )
+    return captured.get("actions", [])
+
+
+def test_reference_menu_is_limited_to_reference_links():
+    from esword4linux.i18n import tr
+    from esword4linux.ui.rich_browser import is_reference_href
+
+    assert is_reference_href("ref:Juan 3:16")
+    assert is_reference_href("cit:43:3:16")
+    assert not is_reference_href("strong:G2316")
+    assert not is_reference_href("https://example.com")
+    assert not is_reference_href("ref:Not A Book 1")
+
+    _app()
+    browser = RichBrowser()
+    browser.resize(600, 120)
+    browser.setHtml('<p><a href="ref:Juan 3:16">Juan 3:16</a></p>')
+    browser.show()
+    _app().processEvents()
+    seen = []
+    browser.anchor_target_chosen.connect(
+        lambda href, target: seen.append((href, target))
+    )
+
+    actions = _run_context_menu(browser, "ref:Juan 3:16", tr("menu.reference.open_here"))
+
+    assert seen == [("ref:Juan 3:16", "current")]
+    assert tr("menu.reference.open_here") in actions
+    assert tr("menu.reference.open_new_workspace") in actions
+    # The stock Copy / Select All entries survive the custom menu.
+    standard = [
+        action.text() for action in browser.createStandardContextMenu().actions()
+        if not action.isSeparator()
+    ]
+    for text in standard:
+        assert text in actions, f"the standard menu entry was dropped: {text!r}"
+
+
+def test_reference_menu_accepts_citation_links():
+    from esword4linux.i18n import tr
+
+    _app()
+    browser = RichBrowser()
+    browser.resize(600, 120)
+    browser.setHtml('<p><a href="cit:43:3:16">16</a></p>')
+    browser.show()
+    _app().processEvents()
+    seen = []
+    browser.anchor_target_chosen.connect(
+        lambda href, target: seen.append((href, target))
+    )
+
+    _run_context_menu(
+        browser, "cit:43:3:16", tr("menu.reference.open_new_workspace")
+    )
+
+    assert seen == [("cit:43:3:16", "new")]
+
+
+def test_changing_a_workspace_to_a_dictionary_removes_it_from_menus(window, tmp_path):
+    dic = tmp_path / "dict4.dctx"
+    conn = sqlite3.connect(dic)
+    conn.executescript(
+        "CREATE TABLE Details(Title TEXT, Abbreviation TEXT, Information TEXT, Version INT);"
+        "INSERT INTO Details VALUES('D','D','t',1);"
+        "CREATE TABLE Dictionary(Topic TEXT, Definition TEXT);"
+        "INSERT INTO Dictionary VALUES('Ab','x');"
+    )
+    conn.commit()
+    conn.close()
+    Catalog(window.ctx.settings.catalog_db).scan(tmp_path)
+    row = window.ctx.catalog.by_rel_path("dict4.dctx")
+    assert row is not None
+
+    first = window._active_workspace()
+    second = window._add_workspace()
+    window.tabs.setCurrentIndex(window._workspace_index(second))
+    wid = window._workspace_id(second)
+    assert wid in dict(first.bible.primary._open_targets)
+
+    window.open_resource(row["id"])
+
+    assert wid not in dict(first.bible.primary._open_targets)

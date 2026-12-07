@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QLabel, QHBoxLayout, QPushButton, QVBoxLayout, QWi
 
 from ..core.books import Reference, book_name
 from ..core.context import AppContext
+from ..core.reflinks import reference_for_url
 from ..core.text import to_plain
 from ..i18n import tr
 from .reference_actions import wire_all
@@ -170,13 +171,6 @@ class CitationPane(QWidget):
         self.browser.set_open_targets(targets)
 
     def _on_anchor(self, url) -> None:
-        if url.scheme() != "cit":
-            return
-        parts = (url.path() or url.toString()[4:]).split(":")
-        if len(parts) < 3:
-            return
-        try:
-            book, chapter, verse = (int(parts[0]), int(parts[1]), int(parts[2]))
-        except ValueError:
-            return
-        self.open_reference.emit(Reference(book, chapter, verse or None))
+        ref = reference_for_url(url.toString())
+        if ref is not None:
+            self.open_reference.emit(ref)

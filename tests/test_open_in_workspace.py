@@ -17,13 +17,14 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, Qt, QUrl
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from esword4linux.config import Settings
 from esword4linux.core.books import Reference
 from esword4linux.core.context import AppContext
+from esword4linux.i18n import tr
 from esword4linux.ui.main_window import MainWindow
 from esword4linux.ui.rich_browser import RichBrowser
 
@@ -181,3 +182,81 @@ def test_middle_click_outside_a_link_is_ignored(tmp_path):
     )
     browser.mousePressEvent(event)
     assert not seen
+
+
+def test_current_target_from_a_non_bible_workspace_is_refused(window, tmp_path):
+    """`Open here` must not silently move a different workspace's Bible."""
+    dic = tmp_path / "dict_current.dctx"
+    conn = sqlite3.connect(dic)
+    conn.executescript(
+        "CREATE TABLE Details(Title TEXT, Abbreviation TEXT, Information TEXT, Version INT);"
+        "INSERT INTO Details VALUES('D','D','t',1);"
+        "CREATE TABLE Dictionary(Topic TEXT, Definition TEXT);"
+        "INSERT INTO Dictionary VALUES('Ab','x');"
+    )
+    conn.commit()
+    conn.close()
+    from esword4linux.core.catalog import Catalog
+
+    Catalog(window.ctx.settings.catalog_db).scan(tmp_path)
+    row = window.ctx.catalog.by_rel_path("dict_current.dctx")
+
+    reading = window._active_workspace()
+    reading.bible.navigate(Reference(43, 3, 3))
+    before = reading.bible._current
+    dictionary = window._add_workspace()
+    dictionary.set_main(row)
+    window.tabs.setCurrentIndex(window._workspace_index(dictionary))
+
+    window._open_reference_target(Reference(43, 3, 16), "current")
+
+    assert reading.bible._current == before
+    assert window.statusBar().currentMessage() == tr("workspace.not_bible")
+
+
+def test_main_pane_uses_the_shared_parser(window):
+    """`ref:` links go through `reference_for_url` (percent decoding)."""
+    pane = window._active_workspace().bible
+    pane.navigate(Reference(43, 3, 1))
+    pane.primary.anchorClicked.emit(QUrl("ref:Juan%203%3A16"))
+    _app().processEvents()
+    assert pane._current.verse == 16
+
+
+def test_citation_pane_left_click_uses_the_shared_parser(window):
+    pane = window._active_workspace().bible
+    pane.navigate(Reference(43, 3, 1))
+    pane.citations.browser.anchorClicked.emit(QUrl("cit:43:3:16"))
+    _app().processEvents()
+    assert pane._current.verse == 16
+
+
+def test_middle_click_out_of_range_does_not_move_the_bible(window):
+    pane = window._active_workspace().bible
+    pane.navigate(Reference(43, 3, 16))
+    before = pane._current
+
+    pane.primary.anchor_middle_clicked.emit("ref:Juan 99:1")
+
+    _app().processEvents()
+    assert pane._current == before
+    assert window.statusBar().currentMessage() == tr("reference.not_found")
+
+
+def test_new_workspace_is_not_created_for_an_invalid_reference(window):
+    count = len(window._workspaces)
+    window._open_reference_target(Reference(43, 99, 1), "new")
+    assert len(window._workspaces) == count
+    assert window.statusBar().currentMessage() == tr("reference.not_found")
+
+
+def test_specific_workspace_is_not_moved_for_an_invalid_reference(window):
+    first = window._active_workspace()
+    second = window._add_workspace()
+    second.bible.navigate(Reference(43, 3, 16))
+    before = second.bible._current
+
+    window._open_reference_target(Reference(43, 99, 1), window._workspace_id(second))
+
+    assert second.bible._current == before
+    assert window.statusBar().currentMessage() == tr("reference.not_found")

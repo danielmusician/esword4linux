@@ -24,11 +24,12 @@ from PySide6.QtWidgets import (
     QStackedWidget, QToolButton, QToolTip, QVBoxLayout, QWidget,
 )
 
-from ..core.books import Reference, book_name, parse_reference
+from ..core.books import Reference, book_name
 from ..core.commentary import best_commentary
 from ..core.compare_reader import build_compare_table
 from ..core.context import AppContext
 from ..core.refchain import parse_reference_chain
+from ..core.reflinks import reference_for_url
 from ..core.text import snippet, to_plain, to_rich
 from ..i18n import tr
 from .bible_combo import fill_bible_combo
@@ -129,7 +130,6 @@ class BiblePane(QWidget):
         self.strong.open_reference.connect(self._open_citation_reference)
         self.strong.lexicon_changed.connect(self._on_strong_changed)
         self._wire_reference_actions(self.commentary.browser)
-        self._wire_reference_actions(self.strong.browser)
 
         self.bottom = QStackedWidget()
         self.bottom.addWidget(self.commentary)
@@ -794,12 +794,26 @@ class BiblePane(QWidget):
                     return None
         return ref
 
-    def _open_citation_reference(self, ref: Reference) -> None:
+    def can_navigate(self, ref: Reference) -> bool:
+        """True when this Bible can open `ref` without clamping it."""
+        return self._validated_citation_target(ref) is not None
+
+    def navigate_reference(self, ref: Reference) -> bool:
+        """Open `ref` only if it exists here; return whether it moved.
+
+        Every surface (left click, middle click, context menu, sidebar and
+        search) uses this entry point, so none of them can silently land on a
+        different book or chapter.
+        """
         target = self._validated_citation_target(ref)
         if target is None:
-            return
+            return False
         self._exit_citation_mode()
         self.navigate(target)
+        return True
+
+    def _open_citation_reference(self, ref: Reference) -> None:
+        self.navigate_reference(ref)
 
     def _show_citations(self) -> None:
         self.citation_input.setCursorPosition(0)
@@ -1004,9 +1018,9 @@ class BiblePane(QWidget):
         elif scheme == "strong":
             self._show_strong(text[len("strong:"):])
         elif scheme == "ref":
-            target = parse_reference(url.path() or text[4:])
+            target = reference_for_url(text)
             if target:
-                self.navigate(target)
+                self.navigate_reference(target)
 
     def _verse_menu(self, verse: int) -> None:
         if not verse:

@@ -372,14 +372,24 @@ class MainWindow(QMainWindow):
         if ref is None:
             return
         if target == "current":
-            self._navigate_bible(ref)
+            ws = self._active_workspace()
+            if ws is None or not ws.is_bible():
+                # "Here" is a dictionary/book workspace: it has no visible
+                # Bible pane, so do not silently move another tab instead.
+                self.statusBar().showMessage(tr("workspace.not_bible"), 4000)
+                return
+            if not ws.bible.navigate_reference(ref):
+                self.statusBar().showMessage(tr("reference.not_found"), 4000)
             return
         if target == "new":
             # From a dictionary/book view there is no Bible layout to copy, so
             # the new workspace starts from the reading one.
             source = self._bible_workspace()
+            if not source.bible.can_navigate(ref):
+                self.statusBar().showMessage(tr("reference.not_found"), 4000)
+                return
             copy = self._duplicate_workspace(source)
-            copy.bible.navigate(ref)
+            copy.bible.navigate_reference(ref)
             idx = self._workspace_index(copy)
             if idx >= 0:
                 self.tabs.setCurrentIndex(idx)
@@ -387,7 +397,11 @@ class MainWindow(QMainWindow):
         for ws in self._workspaces:
             if self._workspace_id(ws) == target:
                 if ws.is_bible():
-                    ws.bible.navigate(ref)
+                    if not ws.bible.navigate_reference(ref):
+                        self.statusBar().showMessage(
+                            tr("reference.not_found"), 4000
+                        )
+                        return
                     idx = self._workspace_index(ws)
                     if idx >= 0:
                         self.tabs.setCurrentIndex(idx)
@@ -514,6 +528,7 @@ class MainWindow(QMainWindow):
             return
         ws = self._active_workspace()
         ws.set_main(row)
+        self._refresh_open_targets()   # a non-Bible resource leaves the menus
         idx = self._workspace_index(ws)
         if idx >= 0:
             self.tabs.setTabToolTip(idx, self._workspace_tooltip(ws))
@@ -527,6 +542,7 @@ class MainWindow(QMainWindow):
             return
         ws = self._add_workspace()
         ws.set_main(row, ref=ref)
+        self._refresh_open_targets()   # the new resource decides is_bible()
         idx = self._workspace_index(ws)
         if idx >= 0:
             self.tabs.setTabToolTip(idx, self._workspace_tooltip(ws))
@@ -566,7 +582,8 @@ class MainWindow(QMainWindow):
         if ref is None:
             return
         ws = self._bible_workspace()
-        ws.bible.navigate(ref)
+        if not ws.bible.navigate_reference(ref):
+            self.statusBar().showMessage(tr("reference.not_found"), 4000)
         idx = self._workspace_index(ws)
         if idx >= 0:
             self.tabs.setCurrentIndex(idx)
@@ -579,6 +596,7 @@ class MainWindow(QMainWindow):
             ws = self._bible_workspace()
             if ws.main_rel != row["rel_path"]:
                 ws.set_main(row)
+            self._refresh_open_targets()   # it may have become a Bible
             book, _, rest = ref.partition(":")
             chapter, _, verse = rest.partition(":")
             try:
@@ -591,6 +609,7 @@ class MainWindow(QMainWindow):
             return
         ws = self._active_workspace()
         ws.set_main(row, ref=ref)
+        self._refresh_open_targets()   # a dictionary is not a destination
         idx = self._workspace_index(ws)
         if idx >= 0:
             self.tabs.setCurrentIndex(idx)
@@ -844,6 +863,7 @@ class MainWindow(QMainWindow):
             return
         ws = self._active_workspace()
         ws.set_main(default)
+        self._refresh_open_targets()
 
     # ── indexing ──────────────────────────────────────────────────────────
     def _prepare_encrypted(self, force: bool = False) -> None:
