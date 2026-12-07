@@ -260,3 +260,17 @@ def test_specific_workspace_is_not_moved_for_an_invalid_reference(window):
 
     assert second.bible._current == before
     assert window.statusBar().currentMessage() == tr("reference.not_found")
+
+
+def test_open_hit_rejects_out_of_range_reference(window):
+    pane = window._active_workspace().bible
+    pane.navigate(Reference(43, 3, 16))
+    before = pane._current
+    row = window.ctx.catalog.by_rel_path("bible_test.bblx")
+    assert row is not None
+
+    window._open_hit(row["id"], "43:99:1", "bible")
+    _app().processEvents()
+
+    assert pane._current == before
+    assert window.statusBar().currentMessage() == tr("reference.not_found")

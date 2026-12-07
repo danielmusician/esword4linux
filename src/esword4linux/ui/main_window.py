@@ -382,14 +382,30 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(tr("reference.not_found"), 4000)
             return
         if target == "new":
-            # From a dictionary/book view there is no Bible layout to copy, so
-            # the new workspace starts from the reading one.
-            source = self._bible_workspace()
-            if not source.bible.can_navigate(ref):
-                self.statusBar().showMessage(tr("reference.not_found"), 4000)
-                return
-            copy = self._duplicate_workspace(source)
-            copy.bible.navigate_reference(ref)
+            # If a Bible workspace exists, copy its layout. If there is none,
+            # create a fresh Bible workspace from the default module and leave
+            # the current (possibly non-Bible) workspace untouched.
+            if any(ws.is_bible() for ws in self._workspaces):
+                source = self._bible_workspace()
+                if not source.bible.can_navigate(ref):
+                    self.statusBar().showMessage(tr("reference.not_found"), 4000)
+                    return
+                copy = self._duplicate_workspace(source)
+                copy.bible.navigate_reference(ref)
+            else:
+                default = self.ctx.catalog.by_rel_path(self.settings.bible_module)
+                if default is None:
+                    bibles = self.ctx.bibles()
+                    default = bibles[0] if bibles else None
+                if default is None:
+                    self.statusBar().showMessage(tr("reference.not_found"), 4000)
+                    return
+                copy = self._add_workspace()
+                copy.set_main(default)
+                self._refresh_open_targets()
+                if not copy.bible.navigate_reference(ref):
+                    self.statusBar().showMessage(tr("reference.not_found"), 4000)
+                    return
             idx = self._workspace_index(copy)
             if idx >= 0:
                 self.tabs.setCurrentIndex(idx)
@@ -600,9 +616,11 @@ class MainWindow(QMainWindow):
             book, _, rest = ref.partition(":")
             chapter, _, verse = rest.partition(":")
             try:
-                ws.bible.navigate(Reference(int(book), int(chapter), int(verse) or None))
+                target = Reference(int(book), int(chapter), int(verse) or None)
             except ValueError:
-                pass
+                target = None
+            if target is None or not ws.bible.navigate_reference(target):
+                self.statusBar().showMessage(tr("reference.not_found"), 4000)
             idx = self._workspace_index(ws)
             if idx >= 0:
                 self.tabs.setCurrentIndex(idx)

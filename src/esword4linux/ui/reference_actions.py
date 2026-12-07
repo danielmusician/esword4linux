@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from ..core.reflinks import reference_for_url
 
-CURRENT = "current"
 NEW = "new"
 
 

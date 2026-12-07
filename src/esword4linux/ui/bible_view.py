@@ -798,17 +798,20 @@ class BiblePane(QWidget):
         """True when this Bible can open `ref` without clamping it."""
         return self._validated_citation_target(ref) is not None
 
-    def navigate_reference(self, ref: Reference) -> bool:
+    def navigate_reference(self, ref: Reference, *,
+                           exit_citation_mode: bool = True) -> bool:
         """Open `ref` only if it exists here; return whether it moved.
 
         Every surface (left click, middle click, context menu, sidebar and
         search) uses this entry point, so none of them can silently land on a
-        different book or chapter.
+        different book or chapter. The citation-chain box keeps its own mode
+        while it navigates, hence the optional flag.
         """
         target = self._validated_citation_target(ref)
         if target is None:
             return False
-        self._exit_citation_mode()
+        if exit_citation_mode:
+            self._exit_citation_mode()
         self.navigate(target)
         return True
 
@@ -826,18 +829,21 @@ class BiblePane(QWidget):
         self.citations.show_chain(result.refs, mod)
         self._set_citation_mode(True)
         self.primary_stack.setCurrentWidget(self.citations)
-        if not result.refs:
+        if mod is None or not result.refs:
+            # Without an active Bible there is nothing to navigate; leave the
+            # current reference untouched and show the pane's own message.
             return
-        ref = result.refs[0]
-        self._current = ref
-        self._loading = True
-        idx = self.book.findData(ref.book)
-        if idx >= 0:
-            self.book.setCurrentIndex(idx)
-        self._sync_chapter_bounds()
-        self.chapter.setText(str(ref.chapter))
-        self._loading = False
-        self.reload(anchor=ref.verse)
+        first_valid = next(
+            (ref for ref in result.refs
+             if self._validated_citation_target(ref) is not None),
+            None,
+        )
+        if first_valid is None:
+            # Every requested passage is missing: keep them listed as missing
+            # instead of silently clamping to a different chapter or verse.
+            return
+        if not self.navigate_reference(first_valid, exit_citation_mode=False):
+            return
         self.primary_stack.setCurrentWidget(self.citations)
 
     # ── resource navigation ──────────────────────────────────────────────

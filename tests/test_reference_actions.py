@@ -19,6 +19,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, Qt, QUrl
 from PySide6.QtGui import QMouseEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from esword4linux.config import Settings
@@ -409,3 +410,66 @@ def test_changing_a_workspace_to_a_dictionary_removes_it_from_menus(window, tmp_
     window.open_resource(row["id"])
 
     assert wid not in dict(first.bible.primary._open_targets)
+
+
+def test_new_from_only_a_dictionary_workspace_preserves_it(window, tmp_path):
+    dic = tmp_path / "dict_only.dctx"
+    conn = sqlite3.connect(dic)
+    conn.executescript(
+        "CREATE TABLE Details(Title TEXT, Abbreviation TEXT, Information TEXT, Version INT);"
+        "INSERT INTO Details VALUES('D','D','t',1);"
+        "CREATE TABLE Dictionary(Topic TEXT, Definition TEXT);"
+        "INSERT INTO Dictionary VALUES('Ab','x');"
+    )
+    conn.commit()
+    conn.close()
+    Catalog(window.ctx.settings.catalog_db).scan(tmp_path)
+    row = window.ctx.catalog.by_rel_path("dict_only.dctx")
+    assert row is not None
+
+    original = window._active_workspace()
+    original.set_main(row)
+    window._refresh_open_targets()
+    assert not any(ws.is_bible() for ws in window._workspaces)
+    original_rel = original.main_rel
+    original_index = window._workspace_index(original)
+    original_tab = window.tabs.widget(original_index)
+    count = len(window._workspaces)
+
+    window._open_reference_target(Reference(43, 3, 16), "new")
+
+    assert len(window._workspaces) == count + 1
+    assert original.main_kind == "dictionary"
+    assert original.main_rel == original_rel
+    assert window.tabs.widget(original_index) is original_tab
+    copy = window.tabs.currentWidget()
+    assert copy is not original
+    assert copy.is_bible()
+    assert copy.bible._current == Reference(43, 3, 16)
+
+
+def test_citation_pane_real_middle_click_opens_new_workspace(window):
+    pane = window._active_workspace().bible
+    mod = window.ctx.module(window.ctx.catalog.by_rel_path("bible_test.bblx"))
+    pane.citations.show_chain([Reference(43, 3, 16)], mod)
+    pane.primary_stack.setCurrentWidget(pane.citations)
+    window.resize(1200, 900)
+    window.show()
+    _app().processEvents()
+    original = window._active_workspace()
+    count = len(window._workspaces)
+
+    pos = _anchor_center(pane.citations.browser, "cit:43:3:16")
+    QTest.mouseClick(
+        pane.citations.browser.viewport(),
+        Qt.MouseButton.MiddleButton,
+        Qt.KeyboardModifier.NoModifier,
+        pos,
+    )
+    _app().processEvents()
+
+    assert len(window._workspaces) == count + 1
+    copy = window.tabs.currentWidget()
+    assert copy is not original
+    assert copy.is_bible()
+    assert copy.bible._current == Reference(43, 3, 16)
