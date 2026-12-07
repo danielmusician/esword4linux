@@ -7,7 +7,9 @@
   `full:` links, so clicking `John 3:16` in a commentary (for example the
   Treasury of Scripture Knowledge) or in a Strong entry was silently ignored.
   It now opens the verse in the main Bible pane of the workspace, as e-Sword
-  does; a chapter-level citation opens the chapter.
+  does; a chapter-level citation opens the chapter. A citation that names a
+  book, chapter or verse the active Bible does not contain is ignored instead
+  of being clamped onto a different passage.
 
 ## 0.6.0 — 2026-11-22
 

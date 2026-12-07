@@ -736,9 +736,42 @@ class BiblePane(QWidget):
         if getattr(self, "_citation_mode", False):
             self._set_citation_mode(False)
 
+    def _validated_citation_target(self, ref: Reference) -> Reference | None:
+        """The reference if it exists in the active Bible, else ``None``.
+
+        ``navigate`` clamps an out-of-range chapter and ignores an unknown
+        book, so a bad citation would silently open a *different* passage.
+        A citation click must either open exactly what it names or do nothing.
+        """
+        if not isinstance(ref, Reference):
+            return None
+        row = self._active_module()
+        mod = self.ctx.module(row) if row else None
+        if mod is None or mod.structure != "bible":
+            return None
+        if ref.book not in mod.books():
+            return None
+        chapters = mod.chapter_count(ref.book)
+        if not 1 <= ref.chapter <= chapters:
+            return None
+        if ref.chapter_end is not None:
+            if not ref.chapter <= ref.chapter_end <= chapters:
+                return None
+        if ref.verse is not None:
+            verses = mod.verse_count(ref.book, ref.chapter)
+            if not 1 <= ref.verse <= verses:
+                return None
+            if ref.verse_end is not None:
+                if not ref.verse <= ref.verse_end <= verses:
+                    return None
+        return ref
+
     def _open_citation_reference(self, ref: Reference) -> None:
+        target = self._validated_citation_target(ref)
+        if target is None:
+            return
         self._exit_citation_mode()
-        self.navigate(ref)
+        self.navigate(target)
 
     def _show_citations(self) -> None:
         self.citation_input.setCursorPosition(0)

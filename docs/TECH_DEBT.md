@@ -164,6 +164,7 @@ Open, known and non-blocking work. Roughly ordered by impact.
 | 15 | **Icons** | The UI uses text glyphs (`●○✕🔒`) instead of an icon set. | Low |
 | 23 | **Remaining fixed rows** | The search filters and the Bible toolbar wrap with `FlowLayout`; the library header and the compare header are still plain `QHBoxLayout` rows and can overflow on very narrow windows. | Low |
 | 24 | **Window minimum** | With the sidebar shown the window minimum is ≈890 px (the commentary pane), above the ~800 px guideline; the toolbars no longer drive it. | Low |
+| 25 | **Strong numbers in the citation pane** | `CitationPane` renders each verse with `to_plain`, so Strong numbers appear as inline text (`G1063`) instead of superscript links and cannot be clicked. Commentary and lexicon citations now navigate, but this pane still needs `to_rich` plus a Strong handler. | Low |
 
 ## Engineering
 
