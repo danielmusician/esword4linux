@@ -295,7 +295,9 @@ def test_pool_failure_recovers_sequentially(monkeypatch, pool_blobs):
     texts, reports = _parallel_decrypt(pool_blobs, KEY, workers=2)
     assert len(texts) == len(pool_blobs)
     assert len(reports) == 1
-    assert reports[0]["pool_failure"] == "OSError"
+    # One entry per start method tried, so the reason says which one failed.
+    failures = reports[0]["pool_failure"].split(",")
+    assert failures and all(entry.endswith(":OSError") for entry in failures), failures
     assert reports[0]["native_ops"] == 0
     assert reports[0]["python_ops"] > 0
 

@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import math
 import os
+import logging
+import multiprocessing
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -20,6 +22,8 @@ from .catalog import KIND_ORDER, Catalog
 from .esword.module import EswordModule
 from .store import ContentStore
 from .text import to_plain
+
+_LOG = logging.getLogger(__name__)
 
 
 # ── decryption worker (module level: must be picklable) ──────────────────
@@ -50,14 +54,39 @@ def _decrypt_chunk(args: tuple[list[bytes], str]) -> tuple[list[str], dict]:
     return out, backend_report()
 
 
+def _pool_contexts() -> list[multiprocessing.context.BaseContext]:
+    """Start methods to try, best first.
+
+    `spawn` is the only context where a worker starts from a clean interpreter
+    and reliably resolves the crypto policy and the native backend itself.
+    `fork` is a fallback for platforms without `spawn`, and is only reached when
+    `spawn` cannot run the job (a frozen build without `freeze_support`, or a
+    caller that needs fork-only state).
+    """
+    methods = multiprocessing.get_all_start_methods()
+    return [multiprocessing.get_context(name) for name in ("spawn", "fork", "forkserver")
+            if name in methods]
+
+
+def _run_pool(chunks: list, key: str, workers: int, context) -> list:
+    """Decrypt the chunks in a process pool using one start method."""
+    with ProcessPoolExecutor(max_workers=min(workers, len(chunks)),
+                             mp_context=context) as ex:
+        return list(ex.map(_decrypt_chunk, [(c, key) for c in chunks]))
+
+
 def _parallel_decrypt(
     blobs: list, key: str, workers: int | None = None
 ) -> tuple[list[str], list[dict]]:
     """Decrypt blobs in parallel preserving order.
 
-    Returns ``(texts, worker_reports)``.  A pool infrastructure failure retries
-    sequentially; a `CryptoBackendError` is propagated immediately so
-    ``required`` cannot hide a missing/failed native backend behind a retry.
+    Returns ``(texts, worker_reports)``.  The pool is started with ``spawn`` so
+    every worker resolves the policy on its own; a start method that cannot run
+    the job is reported and the next one is tried.  Only if no context works is
+    the work done sequentially, and then the failure is logged and recorded in
+    the report: it must not disappear silently.  A `CryptoBackendError` is
+    propagated immediately, so ``required`` cannot hide a missing/failed
+    native backend behind a retry.
     """
     from .esword.decrypt import CryptoBackendError
 
@@ -69,21 +98,30 @@ def _parallel_decrypt(
         return texts, [report]
     size = math.ceil(len(blobs) / workers)
     chunks = [blobs[i:i + size] for i in range(0, len(blobs), size)]
-    try:
-        with ProcessPoolExecutor(max_workers=min(workers, len(chunks))) as ex:
-            results = list(ex.map(_decrypt_chunk, [(c, key) for c in chunks]))
-    except CryptoBackendError:
-        raise
-    except Exception as exc:
-        # Pool creation/communication failure: one sequential run, with the
-        # pool failure recorded for diagnosis.  This is not a crypto fallback.
-        texts, report = _decrypt_chunk((blobs, key))
-        report = dict(report)
-        report["pool_failure"] = type(exc).__name__
-        return texts, [report]
-    texts = [text for chunk, _report in results for text in chunk]
-    reports = [report for _chunk, report in results]
-    return texts, reports
+    failures: list[str] = []
+    for context in _pool_contexts():
+        try:
+            results = _run_pool(chunks, key, workers, context)
+        except CryptoBackendError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — reported, then next context
+            failure = f"{context.get_start_method()}:{type(exc).__name__}"
+            failures.append(failure)
+            _LOG.warning(
+                "parallel decryption with the %s start method failed (%s); "
+                "trying the next one", context.get_start_method(), exc,
+            )
+            continue
+        texts = [text for chunk, _report in results for text in chunk]
+        reports = [report for _chunk, report in results]
+        return texts, reports
+    # No start method could run the pool: one sequential run, recorded.
+    texts, report = _decrypt_chunk((blobs, key))
+    report = dict(report)
+    report["pool_failure"] = ",".join(failures) or "unavailable"
+    _LOG.warning("parallel decryption unavailable (%s); decrypted sequentially",
+                 report["pool_failure"])
+    return texts, [report]
 
 
 def _page_dict(page, plain: str | None = None, hint: str = "", codepages=None) -> dict:

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -14,6 +15,14 @@ import yaml
 
 from tools.release import launchpad, validate_release, verify_artifacts
 from tools.release.gpg_tools import GpgError, normalize_fingerprint
+
+# The release pipeline runs on Debian/Ubuntu; on other distributions `dpkg`
+# and `dpkg-parsechangelog` are absent. That is a missing prerequisite, not a
+# validation failure, so those tests say so instead of failing.
+needs_debian_tools = pytest.mark.skipif(
+    not (shutil.which("dpkg") and shutil.which("dpkg-parsechangelog")),
+    reason="needs dpkg and dpkg-parsechangelog (Debian/Ubuntu release tools)",
+)
 
 
 def test_stable_tag_validation():
@@ -95,6 +104,7 @@ def _inspect(monkeypatch, sources, builds, binaries=None):
     )
 
 
+@needs_debian_tools
 def test_launchpad_pending_with_failed_build_blocks(monkeypatch):
     result = _inspect(
         monkeypatch,
@@ -105,6 +115,7 @@ def test_launchpad_pending_with_failed_build_blocks(monkeypatch):
     assert result["action"] == "block"
 
 
+@needs_debian_tools
 def test_launchpad_unknown_signer_blocks(monkeypatch):
     result = _inspect(
         monkeypatch,
@@ -115,6 +126,7 @@ def test_launchpad_unknown_signer_blocks(monkeypatch):
     assert result["provenance"] == "unknown"
 
 
+@needs_debian_tools
 def test_launchpad_conflicting_signer_blocks(monkeypatch):
     result = _inspect(
         monkeypatch,
@@ -125,6 +137,7 @@ def test_launchpad_conflicting_signer_blocks(monkeypatch):
     assert result["provenance"] == "conflict"
 
 
+@needs_debian_tools
 def test_launchpad_expected_published_version_skips(monkeypatch):
     result = _inspect(
         monkeypatch,
@@ -146,6 +159,7 @@ def test_launchpad_api_error_is_fatal(monkeypatch):
         )
 
 
+@needs_debian_tools
 def test_launchpad_lower_revision_blocks(monkeypatch):
     result = _inspect(
         monkeypatch,
@@ -195,6 +209,7 @@ def _source_tree(tmp_path: Path, version: str = "0.7.0") -> Path:
     return root
 
 
+@needs_debian_tools
 def test_release_identity_is_consistent(tmp_path):
     root = _source_tree(tmp_path)
     result = validate_release.validate_identity(root, "0.7.0")

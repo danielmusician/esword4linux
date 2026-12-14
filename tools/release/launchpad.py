@@ -11,6 +11,7 @@ import argparse
 import json
 import sys
 import time
+import shutil
 import subprocess
 import urllib.error
 import urllib.parse
@@ -182,8 +183,20 @@ def expected_signer() -> str:
     return f"{API_ROOT}/~{EXPECTED_OWNER}"
 
 
+def dpkg_available(*programs: str) -> bool:
+    """Whether the Debian tools this module needs are installed.
+
+    Release validation runs on Debian/Ubuntu (and on CI images); on other
+    distributions the tools are simply absent, which is a prerequisite
+    problem to report, not a validation result.
+    """
+    return all(shutil.which(name) for name in (programs or ("dpkg",)))
+
+
 def deb_version_compare(candidate: str, existing: str) -> bool:
     """True when candidate is strictly newer than existing (dpkg semantics)."""
+    if not dpkg_available("dpkg"):
+        raise LaunchpadError("dpkg is not installed: Debian version comparison needs it")
     result = subprocess.run(
         ["dpkg", "--compare-versions", candidate, "gt", existing],
         stdout=subprocess.DEVNULL,
